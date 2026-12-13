@@ -494,6 +494,22 @@ const numText = v => (+v).toLocaleString(numLocale());
 // The tax data (YEAR_DATA, SALARY_REFS, INFLATION) is in year-data.js.
 let RSZ_RATE = RSZ_DEFAULT;
 
+// Visitor statistics with GoatCounter (no cookies). Put your site code here:
+// the "name" in https://name.goatcounter.com. Empty = no statistics.
+// count.js counts the page view itself, and ignores localhost.
+// Never send salaries or other settings.
+const GOATCOUNTER_CODE = "hmfons";
+// Count the use of a feature. Does nothing while GoatCounter is not loaded.
+const track = name => window.goatcounter?.count?.({ path: name, title: name, event: true });
+if (GOATCOUNTER_CODE) {
+  const script = document.createElement("script");
+  script.async = true;
+  script.src = "https://gc.zgo.at/count.js";
+  script.dataset.goatcounter = `https://${GOATCOUNTER_CODE}.goatcounter.com/count`;
+  script.addEventListener("load", () => track("lang-" + LANG));  // the language at page load
+  document.head.append(script);
+}
+
 // Names of the reference values, in the current language.
 const refName = key => tx("ref_" + key);
 const refShort = key => tx("short_" + key);
@@ -1367,6 +1383,7 @@ function applyComparison(snap) {
 
 document.getElementById("compare-add").addEventListener("click", () => {
   addComparison();
+  track("compare-add");
   announce(tx("row_added", { n: comparisons.length }));
   lastRowEl?.scrollIntoView({ block: "nearest" });
 });
@@ -1398,6 +1415,7 @@ function setLang(lang) {
   updateYearNav();
   setStatus("");
   update();
+  track("lang-" + lang);
 }
 // The language is also the "route": the page address ends in #en, #nl, #fr or #de.
 // A link such as ...#fr opens the page in French. The address changes when you
@@ -1452,6 +1470,7 @@ const snapToJson = s => ({
 });
 
 function exportSettings() {
+  track("export");
   const data = {
     format: "sankey-tax-settings",
     version: 1,
@@ -1549,6 +1568,7 @@ function importSettings() {
   }
   setUnit(UNIT);
   applyComparison(main);
+  track("import");
   setStatus(tx("imported") + (rows ? tx(rows.length === 1 ? "imported_row_one" : "imported_rows", { n: rows.length }) : ""));
 }
 

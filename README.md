@@ -18,3 +18,13 @@ python -m http.server 8000 --bind 127.0.0.1
 ```
 
 Then open http://localhost:8000.
+
+## Visitor statistics
+
+The page can count visits with [GoatCounter](https://www.goatcounter.com), which
+uses no cookies. The site code is `GOATCOUNTER_CODE` in `index.html`. Set it to
+your own code if you host a copy, or leave it empty to turn statistics off.
+
+Besides page views, it counts these events: the language (`lang-en`, `lang-nl`,
+`lang-fr`, `lang-de`), `compare-add`, `export` and `import`. Salaries and other
+settings are never sent. Visits from localhost are not counted.
