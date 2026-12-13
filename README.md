@@ -10,6 +10,17 @@ Belgian salary calculator that shows gross salary flowing through social securit
 - `index.html`: the page, styles and logic
 - `translations.js`: English, Dutch, French and German text
 - `year-data.js`: tax brackets and reference salaries per income year
+- `tax.js`: the tax calculation
+- `test/`: tests of the calculation and the translations
+
+## Test and publish
+
+```powershell
+npm test
+```
+
+A push to `main` runs the tests and publishes the site only when they pass
+(`.github/workflows/pages.yml`).
 
 ## Run
 

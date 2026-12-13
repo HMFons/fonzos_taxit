@@ -502,7 +502,8 @@
      (a module script does not load from file://). -->
 <script type="module">
 import { TEXT } from "./translations.js";
-import { YEAR_DATA, LOW_INCOME_EXEMPT, DEFAULT_YEAR, RSZ_DEFAULT, SALARY_REFS, INFLATION } from "./year-data.js";
+import { DEFAULT_YEAR, RSZ_DEFAULT, SALARY_REFS, INFLATION } from "./year-data.js";
+import { BRACKET_SETS, withLowIncomeExempt, splitByBracket, calcTax } from "./tax.js";
 
 // ---- 0. Languages -----------------------------------------------------------
 let LANG = "en";
@@ -533,7 +534,7 @@ const moneyFormat = () => {
 const numText = v => (+v).toLocaleString(numLocale());
 
 // ---- 1. Settings ----------------------------------------------------------
-// The tax data (YEAR_DATA, SALARY_REFS, INFLATION) is in year-data.js.
+// The tax data is in year-data.js, the tax calculation in tax.js.
 let RSZ_RATE = RSZ_DEFAULT;
 
 // Visitor statistics with GoatCounter (no cookies). Put your site code here:
@@ -577,25 +578,7 @@ const REFS = (() => {
   return out;
 })();
 
-function makeBrackets([exempt, to25, to30, to40, to45]) {
-  const list = [{ rate: 0, upTo: exempt }, { rate: 0.25, upTo: to25 }];
-  if (to30 !== null) list.push({ rate: 0.30, upTo: to30 });
-  list.push({ rate: 0.40, upTo: to40 }, { rate: 0.45, upTo: to45 }, { rate: 0.50, upTo: Infinity });
-  return list;
-}
-const BRACKET_SETS = Object.fromEntries(
-  Object.entries(YEAR_DATA).map(([year, row]) => [year, makeBrackets(row)]));
 let BRACKETS = BRACKET_SETS[DEFAULT_YEAR];
-
-// The brackets with the higher exempt amount for a low taxable income, when the
-// year has one. Custom brackets are used as typed.
-function withLowIncomeExempt(brackets, year, custom, taxable) {
-  const rule = LOW_INCOME_EXEMPT[year];
-  if (custom || !rule) return brackets;
-  const [higher, limit] = rule;
-  const [first, ...rest] = brackets;
-  return [{ ...first, upTo: Math.max(first.upTo, higher - Math.max(0, taxable - limit)) }, ...rest];
-}
 
 // ---- 2. Build the nodes and links from the salary -------------------------
 function buildData(salary) {
@@ -626,11 +609,9 @@ function buildData(salary) {
   const brackets = withLowIncomeExempt(BRACKETS, currentYear, yearSelect.value === "custom", taxable);
   const rateCount = {};
   brackets.forEach(b => { rateCount[b.rate] = (rateCount[b.rate] || 0) + 1; });
-  let lower = 0;
-  brackets.forEach((b, i) => {
+  splitByBracket(taxable, brackets).forEach((b, i) => {
     const id = "bracket" + i;
-    const amount = Math.max(0, Math.min(taxable, b.upTo) - lower);
-    const tax = amount * b.rate;
+    const { amount, tax } = b;
     const name = (i === 0 && b.rate === 0)
       ? tx("exempt_name")
       : tx("bracket_name", { rate: numText(+(b.rate * 100).toFixed(2)) }) + (rateCount[b.rate] > 1 ? ` #${i + 1}` : "");
@@ -638,7 +619,6 @@ function buildData(salary) {
     links.push({ source: "taxable", target: id, value: amount });
     if (b.rate > 0) links.push({ source: id, target: "tax", value: tax });
     links.push({ source: id, target: "net", value: amount - tax });
-    lower = Math.max(lower, b.upTo);
   });
 
   nodes.push({ id: "tax", name: tx("tax_node"), color: grey });
@@ -1278,19 +1258,6 @@ function bracketsText(brackets) {
     from = b.upTo;
     return line;
   }).join("\n");
-}
-
-// RSZ + income tax for a salary (same method as buildData).
-function calcTax(salary, brackets, rszRate) {
-  const rsz = salary * rszRate / 100;
-  const taxable = salary - rsz;
-  let lower = 0, tax = rsz;
-  for (const b of brackets) {
-    const amount = Math.max(0, Math.min(taxable, b.upTo) - lower);
-    tax += amount * b.rate;
-    lower = Math.max(lower, b.upTo);
-  }
-  return tax;
 }
 
 // The rows of the comparison table, as data (also used by the export).
