@@ -67,6 +67,15 @@
     color: var(--muted); text-decoration: underline; cursor: pointer;
   }
   .lang button[aria-pressed="true"] { color: var(--text); font-weight: 600; cursor: default; text-decoration: none; }
+  footer { margin-top: 1.5rem; }
+  .feedback {
+    display: inline-flex; align-items: center; gap: 0.4rem;
+    min-height: 24px; padding: 0 0.4rem;
+    color: var(--muted); font-size: 0.9rem;
+  }
+  .feedback:hover { color: var(--text); }
+  .feedback svg { width: 1.2em; height: 1.2em; fill: currentColor; }
+  @media (pointer: coarse) { .feedback { min-height: 44px; } }
   .control {
     display: flex;
     flex-wrap: wrap;
@@ -117,6 +126,7 @@
   .glossary dd { margin: 0; color: var(--muted); font-size: 0.9rem; }
   .glossary .ref-note { margin: 0.6rem 0 0; color: var(--muted); font-size: 0.85rem; }
   .glossary .ref-note:empty { display: none; }
+  .glossary a { color: inherit; }
   .breakdown > summary { cursor: pointer; }
   .breakdown > summary h2 { display: inline; }
   .unit-toggle { display: inline-flex; }
@@ -442,25 +452,57 @@
 </section>
 
 <!-- Glossary: the notes about the amounts, what is included, and the marks under the slider. -->
-<section id="glossary" class="compare glossary">
-  <h2 data-i18n="gl_title">Glossary</h2>
+<details id="glossary" class="compare breakdown glossary">
+  <summary><h2 data-i18n="gl_title">Glossary</h2></summary>
   <dl>
     <dt data-i18n="gl_amounts">Amounts per year</dt>
     <dd data-i18n="year_note"></dd>
     <dt data-i18n="gl_scope">Included</dt>
     <dd data-i18n="scope_note"></dd>
+    <dt data-i18n="gl_low">Higher tax-free amount (2016–2018)</dt>
+    <dd data-i18n="low_note"></dd>
   </dl>
   <dl id="ref-glossary"></dl>
   <p class="ref-note" id="ref-note"></p>
-</section>
+</details>
+
+<!-- Sources of the data in year-data.js. Collapsed by default. A source without a
+     link has no recorded page. Keep this list in step with the comments in year-data.js. -->
+<details id="sources" class="compare breakdown glossary">
+  <summary><h2 data-i18n="src_title">References</h2></summary>
+  <dl>
+    <dt data-i18n="src_brackets">Tax brackets</dt>
+    <dt data-i18n="exempt_name">Tax-free amount</dt>
+    <dd>2016–2022: <a href="https://www.minfin.fgov.be/myminfin-web/pages/public/fisconet/document/bb4788d7-0919-4499-ab0f-f2baf33adea3" target="_blank" rel="noopener" data-i18n="src_fps">FPS Finance</a></dd>
+    <dd>2023–2024: <a href="https://fin.belgium.be/nl/bedragen-voorgaande-jaren" target="_blank" rel="noopener" data-i18n="src_fps">FPS Finance</a></dd>
+    <dd>2025–2026: <a href="https://fin.belgium.be/nl/particulieren/belastingaangifte/inkomsten/belastingtarieven" target="_blank" rel="noopener" data-i18n="src_fps">FPS Finance</a></dd>
+    <dd>2016–2025: <a href="https://www.fiwe.be/belastingen/belastingschijven/" target="_blank" rel="noopener">fiwe.be</a></dd>
+    <dt data-i18n="ref_min">Minimum wage</dt>
+    <dd><a href="https://www.wsi.de/de/wsi-minimum-wage-database-international-15303.htm" target="_blank" rel="noopener">WSI Minimum Wage Database</a></dd>
+    <dd>2026: nettocalc.com</dd>
+    <dt data-i18n="src_wages">Average wage, top 10% and best-paid occupation</dt>
+    <dd><a href="https://statbel.fgov.be/nl/themas/werk-opleiding/lonen-en-arbeidskosten/gemiddelde-bruto-maandlonen" target="_blank" rel="noopener">Statbel</a></dd>
+    <dt data-i18n="src_inflation">Inflation</dt>
+    <dd>2016–2025: Statbel, <a href="https://www.hoeveelinflatie.nl/be/" target="_blank" rel="noopener">hoeveelinflatie.nl</a></dd>
+    <dd>2026: <a href="https://statbel.fgov.be/en/themes/consumer-prices/consumer-price-index" target="_blank" rel="noopener">Statbel</a></dd>
+  </dl>
+</details>
 </main>
+
+<footer>
+  <!-- Contact: opens a new GitHub issue in a new tab, so the settings on this page stay. -->
+  <a class="feedback" href="https://github.com/HMFons/fonzos_taxit/issues/new" target="_blank" rel="noopener">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+    <span data-i18n="feedback">Questions or problems?</span>
+  </a>
+</footer>
 
 <!-- A module script runs in strict mode and adds no global variables. -->
 <!-- The page loads its text and its tax data from two files. Serve the folder over HTTP
      (a module script does not load from file://). -->
 <script type="module">
 import { TEXT } from "./translations.js";
-import { YEAR_DATA, DEFAULT_YEAR, RSZ_DEFAULT, SALARY_REFS, INFLATION } from "./year-data.js";
+import { YEAR_DATA, LOW_INCOME_EXEMPT, DEFAULT_YEAR, RSZ_DEFAULT, SALARY_REFS, INFLATION } from "./year-data.js";
 
 // ---- 0. Languages -----------------------------------------------------------
 let LANG = "en";
@@ -545,6 +587,16 @@ const BRACKET_SETS = Object.fromEntries(
   Object.entries(YEAR_DATA).map(([year, row]) => [year, makeBrackets(row)]));
 let BRACKETS = BRACKET_SETS[DEFAULT_YEAR];
 
+// The brackets with the higher exempt amount for a low taxable income, when the
+// year has one. Custom brackets are used as typed.
+function withLowIncomeExempt(brackets, year, custom, taxable) {
+  const rule = LOW_INCOME_EXEMPT[year];
+  if (custom || !rule) return brackets;
+  const [higher, limit] = rule;
+  const [first, ...rest] = brackets;
+  return [{ ...first, upTo: Math.max(first.upTo, higher - Math.max(0, taxable - limit)) }, ...rest];
+}
+
 // ---- 2. Build the nodes and links from the salary -------------------------
 function buildData(salary) {
   const nodes = [{ id: "salary", name: tx("salary_node"), color: "#4269d0" }];
@@ -571,10 +623,11 @@ function buildData(salary) {
   nodes.push({ id: "rszPass", name: tx("rsz_word"), color: grey, pass: true });
 
   // Brackets with the same rate get a number, so the labels are different.
+  const brackets = withLowIncomeExempt(BRACKETS, currentYear, yearSelect.value === "custom", taxable);
   const rateCount = {};
-  BRACKETS.forEach(b => { rateCount[b.rate] = (rateCount[b.rate] || 0) + 1; });
+  brackets.forEach(b => { rateCount[b.rate] = (rateCount[b.rate] || 0) + 1; });
   let lower = 0;
-  BRACKETS.forEach((b, i) => {
+  brackets.forEach((b, i) => {
     const id = "bracket" + i;
     const amount = Math.max(0, Math.min(taxable, b.upTo) - lower);
     const tax = amount * b.rate;
@@ -1271,7 +1324,8 @@ function renderComparison() {
 
 // Add one row (two table rows: the values, and the details) for a snapshot.
 function renderComparisonRow(snapIn) {
-  const tax = Math.round(calcTax(snapIn.salary, snapIn.brackets, snapIn.rsz));  // round first, so tax + net pay = salary
+  const brackets = withLowIncomeExempt(snapIn.brackets, snapIn.year, snapIn.custom, snapIn.salary * (1 - snapIn.rsz / 100));
+  const tax = Math.round(calcTax(snapIn.salary, brackets, snapIn.rsz));  // round first, so tax + net pay = salary
   const snap = { ...snapIn, tax, rate: snapIn.salary > 0 ? tax / snapIn.salary : 0 };
 
   const tr = document.createElement("tr");
@@ -1296,7 +1350,7 @@ function renderComparisonRow(snapIn) {
   // and in a details row that opens when you tap or click the label (touch).
   const detailsText = (snap.custom ? tx("custom_started", { year: snap.year }) : tx("income_year", { year: snap.year })) +
     "\n" + tx("rsz_line", { rsz: numText(snap.rsz.toFixed(2)) }) +
-    "\n" + bracketsText(snap.brackets);
+    "\n" + bracketsText(brackets);
   const label = document.createElement("button");
   label.type = "button";
   label.className = "settings";

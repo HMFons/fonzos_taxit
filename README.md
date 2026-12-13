@@ -3,6 +3,8 @@
 Belgian salary calculator that shows gross salary flowing through social security
 (NSSO/RSZ) and the federal tax brackets to tax and net pay, as a Sankey chart.
 
+**Live:** https://hmfons.github.io/fonzos_taxit/
+
 ## Files
 
 - `index.html`: the page, styles and logic

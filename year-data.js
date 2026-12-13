@@ -5,8 +5,11 @@
 // Key = income year (inkomstenjaar). Aanslagjaar = income year + 1.
 // Values: [exempt, 25% up to, 30% up to (null = no 30% bracket), 40% up to, 45% up to]
 // Above the 45% limit, the rate is 50%.
-// Limits 2016-2025: fiwe.be/belastingen/belastingschijven. 2026: table supplied by the user.
-// Exempt amounts: indexed amounts per aanslagjaar (Practicali, VFB, Wolters Kluwer).
+// Limits 2016-2025 taken from fiwe.be/belastingen/belastingschijven.
+// Limits and basic exempt amounts of all years checked against FPS Finance:
+// 2016-2022: indexation notices, https://www.minfin.fgov.be/myminfin-web/pages/public/fisconet/document/bb4788d7-0919-4499-ab0f-f2baf33adea3
+// 2023-2024: https://fin.belgium.be/nl/bedragen-voorgaande-jaren
+// 2025-2026: https://fin.belgium.be/nl/particulieren/belastingaangifte/inkomsten/belastingtarieven
 // A year button is made automatically for each row.
 export const YEAR_DATA = {
   2016: [ 7130, 10860, 12470, 20780, 38080],
@@ -20,6 +23,14 @@ export const YEAR_DATA = {
   2024: [10570, 15820,  null, 27920, 48320],
   2025: [10910, 16320,  null, 28800, 49840],
   2026: [11550, 16720,  null, 29510, 51070]
+};
+// Higher exempt amount for low incomes (income years 2016-2018), from the same notices.
+// Values: [higher exempt amount, taxable income limit]. Above the limit, each extra
+// euro of income takes one euro off, down to the basic amount (art. 131 CIR 92).
+export const LOW_INCOME_EXEMPT = {
+  2016: [7420, 26510],
+  2017: [7570, 27030],
+  2018: [7730, 45750]
 };
 export const DEFAULT_YEAR = Object.keys(YEAR_DATA).at(-1);  // the latest year
 
