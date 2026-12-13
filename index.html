@@ -1,0 +1,1604 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sankey chart</title>
+<meta name="claude:search" content="Belgian salary calculator that shows gross salary flowing through social security (NSSO/RSZ) and the federal tax brackets to tax and net pay, as a Sankey chart. Set the salary with a slider or a typed amount, choose an income year from 2016 to 2026, edit the brackets and compare salaries in a table. Available in English, Dutch, French and German.">
+<meta name="description" content="Belgian salary calculator: NSSO, income tax and net pay per tax bracket, as a Sankey chart.">
+<style>
+  /* Colours follow the system theme, or the data-theme attribute on <html> when it is set. */
+  /* Plain values, so that this works in every browser (light-dark() needs a recent one). */
+  :root {
+    color-scheme: light dark;
+    --bg: #ffffff;
+    --text: #1f2328;
+    --muted: #656d76;
+    --err: #cf222e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0d1117; --text: #e6edf3; --muted: #9198a1; --err: #ff7b72; }
+  }
+  :root[data-theme="light"] { color-scheme: light; --bg: #ffffff; --text: #1f2328; --muted: #656d76; --err: #cf222e; }
+  :root[data-theme="dark"] { color-scheme: dark; --bg: #0d1117; --text: #e6edf3; --muted: #9198a1; --err: #ff7b72; }
+  *, *::before, *::after { box-sizing: border-box; }
+  body {
+    margin: clamp(1rem, 4vw, 2rem);
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+  }
+  /* On a narrow screen the chart scrolls sideways, so that its text stays readable. */
+  .chart-scroll { max-width: 900px; overflow-x: auto; }
+  .sankey {
+    display: block;
+    width: 100%;
+    min-width: 760px;
+    height: auto;
+  }
+  .sankey .link {
+    fill: none;
+    stroke-opacity: 0.35;
+    transition: stroke-opacity 0.15s;
+  }
+  .sankey .link:hover { stroke-opacity: 0.7; }
+  .sankey .pass { fill-opacity: 0.35; }  /* same opacity as a link */
+  .sankey text {
+    font-size: 13px;
+    fill: var(--text);
+    /* Halo so labels stay readable on top of the flows */
+    paint-order: stroke;
+    stroke: var(--bg);
+    stroke-width: 3px;
+  }
+  .sankey .value { fill: var(--muted); }
+  /* Title on the left, language buttons on the right. */
+  .top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+  }
+  .top h1 { margin: 0.3rem 0 1rem; }
+  .lang { display: inline-flex; gap: 0.3rem; margin-top: 0.1rem; font-size: 0.9rem; }
+  .lang button {
+    font: inherit; padding: 0.3rem 0.4rem; border: 0; background: none;
+    color: var(--muted); text-decoration: underline; cursor: pointer;
+  }
+  .lang button[aria-pressed="true"] { color: var(--text); font-weight: 600; cursor: default; text-decoration: none; }
+  .control {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+    margin-bottom: 1rem;
+    max-width: 900px;
+  }
+  .slider-wrap {
+    position: relative;
+    flex: 1 1 240px;
+    padding-bottom: 1.6rem;  /* room for the marks */
+  }
+  .slider-wrap input { width: 100%; height: 24px; margin: 0; display: block; }
+  .marks { position: absolute; left: 0; right: 0; bottom: 0; height: 1.6rem; }
+  .mark {
+    position: absolute;
+    top: 0;
+    min-height: 24px;
+    transform: translateX(-50%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    font-size: 0.75rem;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .mark::before {
+    content: "";
+    width: 2px;
+    height: 7px;
+    margin-bottom: 1px;
+    background: var(--muted);
+  }
+  .mark:hover { color: var(--text); }
+  .mark.line2::before { height: 21px; }  /* longer tick: label on the second line */
+  /* First-line labels cover the long tick of a second-line label. */
+  .mark:not(.line2) { z-index: 1; background: var(--bg); padding: 0 2px; }
+  .slider-wrap.two-lines { padding-bottom: 2.5rem; }
+  .slider-wrap.two-lines .marks { height: 2.5rem; }
+  .glossary dl { margin: 0; }
+  .glossary dt { font-weight: 600; margin-top: 0.6rem; }
+  .glossary dd { margin: 0; color: var(--muted); font-size: 0.9rem; }
+  .glossary .ref-note { margin: 0.6rem 0 0; color: var(--muted); font-size: 0.85rem; }
+  .glossary .ref-note:empty { display: none; }
+  .breakdown > summary { cursor: pointer; }
+  .breakdown > summary h2 { display: inline; }
+  .unit-toggle { display: inline-flex; }
+  .unit-toggle .btn { padding: 0.2rem 0.6rem; font-size: 0.9em; }
+  .unit-toggle .btn:first-child { border-radius: 6px 0 0 6px; }
+  .unit-toggle .btn:last-child { border-radius: 0 6px 6px 0; border-left: 0; }
+  .unit-toggle .btn[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); }
+  .conv { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .control [hidden] { display: none; }
+  /* Same style as the year dropdown. The background must not be transparent:
+     in dark mode the option list would then show light text on white. */
+  #salary-num, #preset {
+    font: inherit;
+    padding: 0.3rem 0.7rem;
+    border: 1px solid var(--muted);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--text);
+  }
+  #salary-num { width: 12ch; }
+  #preset { cursor: pointer; }
+  .advanced {
+    margin-bottom: 1rem;
+    max-width: 900px;
+  }
+  .advanced summary { cursor: pointer; color: var(--muted); }
+  .advanced label {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-top: 0.5rem;
+  }
+  .brackets {
+    margin-top: 0.75rem;
+    border: 1px solid var(--muted);
+    border-radius: 6px;
+  }
+  .brackets table { border-collapse: collapse; }
+  .brackets th, .brackets td {
+    padding: 0.25rem 0.75rem 0.25rem 0;
+    text-align: left;
+    font-variant-numeric: tabular-nums;
+  }
+  .brackets th { font-weight: 600; color: var(--muted); }
+  .brackets input {
+    width: 9ch;
+    font: inherit;
+    padding: 0.15rem 0.3rem;
+    background: transparent;
+    color: var(--text);
+    border: 1px solid var(--muted);
+    border-radius: 4px;
+  }
+  .brackets button {
+    font: inherit;
+    padding: 0.15rem 0.6rem;
+    border: 1px solid var(--muted);
+    border-radius: 4px;
+    background: transparent;
+    color: var(--text);
+    cursor: pointer;
+  }
+  .brackets button:disabled { opacity: 0.4; cursor: default; }
+  #add-bracket { margin-top: 0.5rem; }
+  .brackets input:invalid { border-color: var(--err); outline-color: var(--err); }
+  .brackets .hint { margin: 0.5rem 0 0; color: var(--muted); font-size: 0.9em; }
+  .years button, .years select {
+    font: inherit;
+    padding: 0.3rem 0.7rem;
+    border: 1px solid var(--muted);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--text);
+    cursor: pointer;
+  }
+  .btn {
+    font: inherit;
+    padding: 0.3rem 0.7rem;
+    border: 1px solid var(--muted);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--text);
+    cursor: pointer;
+  }
+  .btn:hover { border-color: var(--text); }
+  .rsz-option { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.5rem; }
+  #rsz-rate {
+    width: 7ch; font: inherit; padding: 0.15rem 0.3rem;
+    background: var(--bg); color: var(--text);
+    border: 1px solid var(--muted); border-radius: 4px;
+  }
+  .io { margin-top: 0.75rem; border: 1px solid var(--muted); border-radius: 6px; }
+  .io textarea {
+    box-sizing: border-box;
+    width: 100%;
+    font: 0.85rem/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    padding: 0.4rem;
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--muted);
+    border-radius: 4px;
+    resize: vertical;
+  }
+  .io-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.5rem; }
+  .io .hint { margin: 0.4rem 0; color: var(--muted); font-size: 0.9em; }
+  .io .hint:empty { display: none; }
+  .io .error { color: var(--err); }
+  .compare { max-width: 900px; margin-top: 1.5rem; }
+  .compare h2 { font-size: 1.2rem; margin: 0 0 0.5rem; }
+  .compare .table-scroll { overflow-x: auto; }
+  .compare table { width: 100%; border-collapse: collapse; }
+  .compare th, .compare td {
+    padding: 0.4rem 0.6rem;
+    border-bottom: 1px solid color-mix(in srgb, var(--muted) 40%, transparent);
+    text-align: left;
+    white-space: nowrap;
+  }
+  .compare th { color: var(--muted); font-weight: 600; }
+  .compare .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .compare .actions { text-align: right; }
+  .compare .actions .btn { padding: 0.15rem 0.6rem; margin-left: 0.3rem; }
+  /* Click this label to show the bracket details in the row below it. */
+  .compare .settings {
+    font: inherit;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--text);
+    text-decoration: underline dotted;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+  }
+  .compare .settings::after { content: " ▾"; content: " ▾" / ""; color: var(--muted); font-size: 0.8em; }
+  .compare .settings[aria-expanded="true"]::after { content: " ▴"; content: " ▴" / ""; }
+  .compare tr.details td {
+    white-space: pre-line;  /* one bracket per line */
+    color: var(--muted);
+    font-size: 0.9em;
+    font-variant-numeric: tabular-nums;
+    padding-top: 0;
+  }
+  .compare tr.details[hidden] { display: none; }
+  .compare .details-box { position: sticky; left: 0.6rem; width: max-content; }
+  .visually-hidden {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
+    overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  .control output {
+    min-width: 7ch;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+  }
+  /* Added by the review */
+  :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+  .note { max-width: 900px; margin: 0 0 0.75rem; color: var(--muted); font-size: 0.85rem; }
+  .field-error { margin: 0.25rem 0 0.5rem; color: var(--err); font-size: 0.9rem; }
+  .field-error:empty { display: none; }
+  .field-error:not(:empty)::before { content: "⚠ "; content: "⚠ " / ""; }
+  .field-toggle { display: inline-flex; align-items: center; gap: 0.4rem; }
+  input[aria-invalid="true"], textarea[aria-invalid="true"] {
+    border-color: var(--err) !important; border-width: 2px !important;
+  }
+  .years button[aria-disabled="true"] { opacity: 0.4; cursor: default; }
+  .compare tbody th[scope="row"] { color: var(--text); font-weight: 400; }
+  .breakdown { margin-top: 1rem; }
+  .compare tbody tr.total th[scope="row"], .compare tr.total td { font-weight: 600; }
+  /* Touch screens: controls at least 44px high. */
+  @media (pointer: coarse) {
+    .btn, .lang button, .years button, .years select, #salary-num, #preset { min-height: 44px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .sankey .link { transition: none; }
+  }
+</style>
+</head>
+<body>
+
+<noscript>
+  <p>This page needs JavaScript. · Deze pagina vereist JavaScript. · Cette page nécessite JavaScript. · Diese Seite benötigt JavaScript.</p>
+</noscript>
+
+<header class="top">
+  <h1 data-i18n="title">Belgian salary, tax and net pay</h1>
+  <nav class="lang" aria-label="Language" data-i18n-aria="lang_label">
+    <button type="button" lang="en" data-lang="en" aria-pressed="false">English</button>
+    <button type="button" lang="nl" data-lang="nl" aria-pressed="false">Nederlands</button>
+    <button type="button" lang="fr" data-lang="fr" aria-pressed="false">Français</button>
+    <button type="button" lang="de" data-lang="de" aria-pressed="false">Deutsch</button>
+  </nav>
+</header>
+
+<main>
+<h2 class="visually-hidden" data-i18n="h_input">Salary and year</h2>
+
+<div class="control">
+  <label for="salary" id="salary-label" data-i18n="salary">Gross salary</label>
+  <!-- Unit of the salary control. The taxes are always calculated per year. -->
+  <div class="unit-toggle" role="group" aria-label="Salary unit" data-i18n-aria="unit_group">
+    <button type="button" class="btn" data-unit="month" aria-pressed="true" data-i18n="per_month">Per month</button>
+    <button type="button" class="btn" data-unit="year" aria-pressed="false" data-i18n="per_year">Per year</button>
+  </div>
+  <!-- Marks under the slider. Click a mark to go to that salary. -->
+  <div class="slider-wrap" id="slider-wrap">
+    <input id="salary" type="range" min="250" max="15000" step="25" value="5000">
+    <div class="marks" id="marks"></div>
+  </div>
+  <output id="salary-out" for="salary" aria-live="off" aria-labelledby="salary-label"></output>
+  <input id="salary-num" type="text" inputmode="decimal" value="5000"
+         aria-label="Gross salary in euro" aria-describedby="salary-err" hidden>
+  <!-- In input field mode, this dropdown replaces the slider marks. -->
+  <select id="preset" aria-label="Set the salary to a reference value" data-i18n-aria="preset_aria" hidden></select>
+  <!-- Conversion to the other unit. -->
+  <span class="conv" id="salary-conv"></span>
+</div>
+<p class="field-error" id="salary-err" aria-live="polite"></p>
+
+<div class="control years">
+  <label for="year" data-i18n="year_label">Income year</label>
+  <button type="button" id="year-prev" aria-label="Previous year" data-i18n-aria="year_prev">‹</button>
+  <!-- The script adds one option for each year in YEAR_DATA. -->
+  <select id="year"></select>
+  <button type="button" id="year-next" aria-label="Next year" data-i18n-aria="year_next">›</button>
+</div>
+
+<h2 class="visually-hidden" data-i18n="h_result">Result and chart</h2>
+
+<div class="control">
+  <label for="rate-out" data-i18n="effective">Effective rate (NSSO + tax)</label>
+  <output id="rate-out" aria-live="off"></output>
+  <button type="button" id="compare-add" class="btn" data-i18n="add_compare">Add to comparison</button>
+</div>
+<!-- Screen reader messages. The result is announced 0.6 s after the last change. -->
+<p id="result-live" class="visually-hidden" role="status"></p>
+<p id="status" class="visually-hidden" role="status"></p>
+
+<details class="advanced">
+  <summary data-i18n="advanced">Advanced options</summary>
+
+  <label class="field-toggle">
+    <input id="use-field" type="checkbox">
+    <span data-i18n="use_field">Type an exact amount (no maximum)</span>
+  </label>
+
+  <label class="rsz-option">
+    <span data-i18n="rsz_label">NSSO (employee social security)</span>
+    <input id="rsz-rate" type="text" inputmode="decimal" value="13.07" aria-describedby="rsz-err"> %
+  </label>
+  <p class="field-error" id="rsz-err" aria-live="polite"></p>
+
+  <fieldset class="brackets">
+    <legend data-i18n="brackets_legend">Tax brackets</legend>
+    <table>
+      <thead>
+        <tr><th data-i18n="th_rate">Rate (%)</th><th data-i18n="th_from">From</th><th data-i18n="th_upto">Up to (€)</th><th><span class="visually-hidden" data-i18n="th_actions">Actions</span></th></tr>
+      </thead>
+      <tbody id="bracket-rows"></tbody>
+    </table>
+    <button type="button" id="add-bracket" data-i18n="add_bracket">Add bracket</button>
+    <p class="hint" data-i18n="brackets_hint">Select a year to reset these values to the defaults.</p>
+  </fieldset>
+
+  <fieldset class="io">
+    <legend data-i18n="io_legend">Import / export settings</legend>
+    <p class="hint" data-i18n="io_hint">Export puts the current settings in the box as JSON and copies them.
+      To import, paste JSON in the box and push Import.</p>
+    <textarea id="io-text" rows="8" spellcheck="false" aria-label="Settings as JSON" data-i18n-aria="io_text_aria" aria-describedby="io-status io-error"></textarea>
+    <div class="io-actions">
+      <button type="button" class="btn" id="io-export" data-i18n="io_export">Export</button>
+      <button type="button" class="btn" id="io-import" data-i18n="io_import">Import</button>
+      <label><input type="checkbox" id="io-include-compare" checked> <span data-i18n="io_include">Include the comparison table</span></label>
+    </div>
+    <p class="hint" id="io-status" role="status"></p>
+    <p class="hint error" id="io-error" role="alert"></p>
+  </fieldset>
+</details>
+
+<!-- The script sets the viewBox width to the width of the box, so 1 unit = 1 CSS pixel. -->
+<div class="chart-scroll" id="chart-wrap" data-i18n-aria="chart_scroll_aria">
+<svg id="chart" class="sankey" viewBox="0 0 900 480" role="img"
+     aria-label="Sankey chart of salary through tax brackets to tax and net pay"
+     aria-describedby="breakdown"
+     data-i18n-aria="chart_aria"></svg>
+</div>
+
+<!-- The same data as the chart, as a table. -->
+<details id="breakdown" class="compare breakdown">
+  <summary><h2 data-i18n="bd_title">Breakdown per tax bracket</h2></summary>
+  <div class="table-scroll">
+  <table>
+    <thead>
+      <tr>
+        <th data-i18n="bd_part">Part of the salary</th>
+        <th class="num" data-i18n="bd_amount">Amount</th>
+        <th class="num" data-i18n="bd_deducted">Deducted (NSSO or tax)</th>
+        <th class="num" data-i18n="bd_net">Net pay</th>
+      </tr>
+    </thead>
+    <tbody id="breakdown-rows"></tbody>
+  </table>
+  </div>
+</details>
+
+<!-- Comparison table. Hidden while it has no rows. -->
+<section id="compare" class="compare" hidden>
+  <h2 data-i18n="compare_title">Comparison</h2>
+  <!-- On a narrow screen, the table scrolls horizontally inside this box. -->
+  <div class="table-scroll">
+  <table>
+    <thead>
+      <tr>
+        <th class="num" data-i18n="th_salary">Salary</th>
+        <th class="num" data-i18n="th_rsz_tax">NSSO + tax</th>
+        <th class="num" data-i18n="th_net">Net pay</th>
+        <th class="num" data-i18n="th_eff">Effective rate</th>
+        <th data-i18n="th_settings">Settings</th>
+        <th><span class="visually-hidden" data-i18n="th_actions">Actions</span></th>
+      </tr>
+    </thead>
+    <tbody id="compare-rows"></tbody>
+  </table>
+  </div>
+</section>
+
+<!-- Glossary: the notes about the amounts, what is included, and the marks under the slider. -->
+<section id="glossary" class="compare glossary">
+  <h2 data-i18n="gl_title">Glossary</h2>
+  <dl>
+    <dt data-i18n="gl_amounts">Amounts per year</dt>
+    <dd data-i18n="year_note"></dd>
+    <dt data-i18n="gl_scope">Included</dt>
+    <dd data-i18n="scope_note"></dd>
+  </dl>
+  <dl id="ref-glossary"></dl>
+  <p class="ref-note" id="ref-note"></p>
+</section>
+</main>
+
+<!-- A module script runs in strict mode and adds no global variables. -->
+<!-- The page loads its text and its tax data from two files. Serve the folder over HTTP
+     (a module script does not load from file://). -->
+<script type="module">
+import { TEXT } from "./translations.js";
+import { YEAR_DATA, DEFAULT_YEAR, RSZ_DEFAULT, SALARY_REFS, INFLATION } from "./year-data.js";
+
+// ---- 0. Languages -----------------------------------------------------------
+let LANG = "en";
+let liveOn = false;  // true after the first draw: only then messages go to screen readers
+// Dark mode: the data-theme attribute on <html> wins, else the system setting.
+const darkQuery = matchMedia("(prefers-color-scheme: dark)");
+const isDark = () => {
+  const theme = document.documentElement.dataset.theme;
+  return theme === "dark" || (theme !== "light" && darkQuery.matches);
+};
+// Text of the given key in the current language. {name} is replaced by vars.name.
+function tx(key, vars = {}) {
+  const text = TEXT[LANG][key] ?? TEXT.en[key] ?? key;
+  return text.replace(/\{(\w+)\}/g, (_, name) => vars[name] ?? "");
+}
+// Number format of the current language. English uses British format (en-GB).
+const numLocale = () => LANG === "en" ? "en-GB" : `${LANG}-BE`;
+// Intl.NumberFormat objects are slow to make, so keep one for each locale.
+const moneyFormats = new Map();
+const moneyFormat = () => {
+  const loc = numLocale();
+  if (!moneyFormats.has(loc)) {
+    moneyFormats.set(loc, new Intl.NumberFormat(loc, { style: "currency", currency: "EUR", minimumFractionDigits: 0, maximumFractionDigits: 0 }));
+  }
+  return moneyFormats.get(loc);
+};
+// A number as text in the current language, for example "13,07" in French.
+const numText = v => (+v).toLocaleString(numLocale());
+
+// ---- 1. Settings ----------------------------------------------------------
+// The tax data (YEAR_DATA, SALARY_REFS, INFLATION) is in year-data.js.
+let RSZ_RATE = RSZ_DEFAULT;
+
+// Names of the reference values, in the current language.
+const refName = key => tx("ref_" + key);
+const refShort = key => tx("short_" + key);
+
+// Fill each missing value from the nearest year with a published value.
+// Forward:  value(y) = value(y-1) × (1 + inflation(y))
+// Backward: value(y) = value(y+1) / (1 + inflation(y+1))
+// Result: REFS[year][key] = { value: monthly amount, estimate: true/false }
+const REFS = (() => {
+  const years = Object.keys(SALARY_REFS).map(Number).sort((a, b) => a - b);
+  const out = Object.fromEntries(years.map(y => [y, {}]));
+  for (const key of ["min", "avg", "top10", "topJob"]) {
+    const known = years.filter(y => SALARY_REFS[y][key] != null);
+    if (!known.length) continue;
+    for (const y of known) out[y][key] = { value: SALARY_REFS[y][key], estimate: false };
+    for (let y = Math.max(...known) + 1; y <= years.at(-1); y++) {
+      out[y][key] = { value: out[y - 1][key].value * (1 + INFLATION[y] / 100), estimate: true };
+    }
+    for (let y = Math.min(...known) - 1; y >= years[0]; y--) {
+      out[y][key] = { value: out[y + 1][key].value / (1 + INFLATION[y + 1] / 100), estimate: true };
+    }
+  }
+  return out;
+})();
+
+function makeBrackets([exempt, to25, to30, to40, to45]) {
+  const list = [{ rate: 0, upTo: exempt }, { rate: 0.25, upTo: to25 }];
+  if (to30 !== null) list.push({ rate: 0.30, upTo: to30 });
+  list.push({ rate: 0.40, upTo: to40 }, { rate: 0.45, upTo: to45 }, { rate: 0.50, upTo: Infinity });
+  return list;
+}
+const BRACKET_SETS = Object.fromEntries(
+  Object.entries(YEAR_DATA).map(([year, row]) => [year, makeBrackets(row)]));
+let BRACKETS = BRACKET_SETS[DEFAULT_YEAR];
+
+// ---- 2. Build the nodes and links from the salary -------------------------
+function buildData(salary) {
+  const nodes = [{ id: "salary", name: tx("salary_node"), color: "#4269d0" }];
+  const links = [];
+
+  // Layer between Salary and the brackets: RSZ and Taxable salary.
+  // RSZ goes straight to Tax. Only the taxable salary goes into the brackets.
+  // The RSZ node is first, so it is at the top of its column.
+  const rsz = salary * RSZ_RATE / 100;
+  const taxable = salary - rsz;
+  nodes.push({ id: "rsz", name: tx("rsz_node", { rsz: numText(RSZ_RATE.toFixed(2)) }), color: "#8e7cc3" });
+  const grey = isDark() ? "#9498a0" : "#6e737b";
+  nodes.push({ id: "taxable", name: tx("taxable"), color: "#5a8fd8" });
+  links.push({ source: "salary", target: "rsz", value: rsz });
+  links.push({ source: "salary", target: "taxable", value: taxable });
+  // RSZ goes to Tax through a pass-through node in the bracket column. The
+  // pass-through node is added before the brackets, so it is at the top of
+  // that column and the RSZ flow does not cross the brackets.
+  links.push({ source: "rsz", target: "rszPass", value: rsz });
+  links.push({ source: "rszPass", target: "tax", value: rsz });
+  // Color by rate: green at 0%, yellow at 25%, red at 50% and higher.
+  const bracketColor = rate => `hsl(${Math.max(0, 120 - rate * 240)}, 65%, ${isDark() ? 55 : 33}%)`;
+
+  nodes.push({ id: "rszPass", name: tx("rsz_word"), color: grey, pass: true });
+
+  // Brackets with the same rate get a number, so the labels are different.
+  const rateCount = {};
+  BRACKETS.forEach(b => { rateCount[b.rate] = (rateCount[b.rate] || 0) + 1; });
+  let lower = 0;
+  BRACKETS.forEach((b, i) => {
+    const id = "bracket" + i;
+    const amount = Math.max(0, Math.min(taxable, b.upTo) - lower);
+    const tax = amount * b.rate;
+    const name = (i === 0 && b.rate === 0)
+      ? tx("exempt_name")
+      : tx("bracket_name", { rate: numText(+(b.rate * 100).toFixed(2)) }) + (rateCount[b.rate] > 1 ? ` #${i + 1}` : "");
+    nodes.push({ id, name, color: bracketColor(b.rate) });
+    links.push({ source: "taxable", target: id, value: amount });
+    if (b.rate > 0) links.push({ source: id, target: "tax", value: tax });
+    links.push({ source: id, target: "net", value: amount - tax });
+    lower = Math.max(lower, b.upTo);
+  });
+
+  nodes.push({ id: "tax", name: tx("tax_node"), color: grey });
+  nodes.push({ id: "net", name: tx("net_node"), color: isDark() ? "#6cc5b0" : "#2a8c78" });
+
+  return { nodes, links };
+}
+
+// ---- 3. The Sankey drawing function ---------------------------------------
+function drawSankey(svg, data, opts = {}) {
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  const [, , W, H] = svg.getAttribute("viewBox").split(/[\s,]+/).map(Number);
+  const nodeW  = opts.nodeWidth   ?? 14;
+  const pad    = opts.nodePadding ?? 18;
+  // The left margin holds the label of the first column, which can be long ("Salaire brut €60 000").
+  const margin = opts.margin ?? { top: 10, right: 220, bottom: 10, left: 180 };
+  const colors = opts.colors ?? [
+    "#4269d0", "#efb118", "#ff725c", "#6cc5b0", "#3ca951",
+    "#ff8ab7", "#a463f2", "#97bbf5", "#9c6b4e", "#9498a0"
+  ];
+  const fmt = opts.format ?? (v => v.toLocaleString(numLocale()));
+
+  const innerW = W - margin.left - margin.right;
+  const innerH = H - margin.top - margin.bottom;
+
+  // Build node and link objects.
+  const nodes = new Map(data.nodes.map((n, i) => [n.id, {
+    ...n, color: n.color ?? colors[i % colors.length],
+    in: [], out: [], col: 0
+  }]));
+  const links = data.links.map(l => {
+    const s = nodes.get(l.source), t = nodes.get(l.target);
+    if (!s || !t) throw new Error(`Unknown node in link ${l.source} -> ${l.target}`);
+    const link = { ...l, s, t };
+    s.out.push(link);
+    t.in.push(link);
+    return link;
+  });
+
+  // Column of each node = longest path from a start node.
+  for (let pass = 0; pass < nodes.size; pass++) {
+    let changed = false;
+    for (const l of links) {
+      if (l.t.col < l.s.col + 1) { l.t.col = l.s.col + 1; changed = true; }
+    }
+    if (!changed) break;
+  }
+
+  // Node size = the larger of what flows in and what flows out.
+  const sum = arr => arr.reduce((a, l) => a + l.value, 0);
+  for (const n of nodes.values()) n.value = Math.max(sum(n.in), sum(n.out));
+
+  // Group nodes per column.
+  const maxCol = Math.max(...[...nodes.values()].map(n => n.col));
+  const columns = Array.from({ length: maxCol + 1 }, () => []);
+  for (const n of nodes.values()) columns[n.col].push(n);
+
+  // One vertical scale for all columns, so that the fullest column fits.
+  // Empty columns (total 0) are ignored, so that the scale stays finite.
+  const ky = Math.min(...columns.map(c => {
+    const total = c.reduce((a, n) => a + n.value, 0);
+    return total > 0 ? (innerH - pad * (c.length - 1)) / total : Infinity;
+  }));
+  if (!isFinite(ky)) { svg.replaceChildren(); return; }
+
+  // Position the nodes: stack each column, then center it vertically.
+  const colStep = maxCol === 0 ? 0 : (innerW - nodeW) / maxCol;
+  columns.forEach(col => {
+    const total = col.reduce((a, n) => a + n.value * ky, 0) + pad * (col.length - 1);
+    let y = margin.top + (innerH - total) / 2;
+    for (const n of col) {
+      n.x = margin.left + n.col * colStep;
+      n.y = y;
+      n.h = Math.max(1, n.value * ky);
+      y += n.h + pad;
+    }
+  });
+
+  // Sort the flows at each node to reduce crossings, then stack them.
+  for (const n of nodes.values()) {
+    n.out.sort((a, b) => a.t.y - b.t.y);
+    n.in.sort((a, b) => a.s.y - b.s.y);
+    let sy = 0; for (const l of n.out) { l.sy = sy; sy += l.value * ky; }
+    let ty = 0; for (const l of n.in)  { l.ty = ty; ty += l.value * ky; }
+  }
+
+  const el = (name, attrs, parent) => {
+    const e = document.createElementNS(SVG_NS, name);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+    parent.appendChild(e);
+    return e;
+  };
+
+  svg.replaceChildren();
+  const gLinks = el("g", {}, svg);
+  const gNodes = el("g", {}, svg);
+
+  // Draw the flows as thick bezier curves.
+  // Links with value 0 still set the columns, but are not drawn.
+  for (const l of links) {
+    if (l.value <= 0) continue;
+    const w  = l.value * ky;
+    const x0 = l.s.x + nodeW, y0 = l.s.y + l.sy + w / 2;
+    const x1 = l.t.x,         y1 = l.t.y + l.ty + w / 2;
+    const xm = (x0 + x1) / 2;
+    const path = el("path", {
+      class: "link",
+      d: `M${x0},${y0} C${xm},${y0} ${xm},${y1} ${x1},${y1}`,
+      stroke: l.t.color,
+      "stroke-width": Math.max(1, w)
+    }, gLinks);
+    // Tooltip: skip the pass-through node, show the real start and end.
+    const from = l.s.pass ? l.s.in[0]?.s ?? l.s : l.s;
+    const to = l.t.pass ? l.t.out[0]?.t ?? l.t : l.t;
+    el("title", {}, path).textContent = `${from.name} → ${to.name}${tx("colon")}${fmt(l.value)}`;
+  }
+
+  // Draw the nodes and their labels.
+  for (const n of nodes.values()) {
+    // A pass-through node ("pass: true") is not a real step. It only keeps a
+    // flow above the other nodes of its column. It is drawn like a piece of
+    // its link: same color and opacity, no label.
+    if (n.pass) {
+      el("rect", { class: "pass", x: n.x, y: n.y, width: nodeW, height: n.h, fill: n.color }, gLinks);
+      continue;
+    }
+    const g = el("g", { class: "node" }, gNodes);
+    el("rect", { x: n.x, y: n.y, width: nodeW, height: n.h, fill: n.color, rx: 2 }, g);
+    el("title", {}, g).textContent = `${n.name}${tx("colon")}${fmt(n.shown ?? n.value)}`;
+
+    const left = n.col === 0; // first column: label on the left side
+    const text = el("text", {
+      x: left ? n.x - 6 : n.x + nodeW + 6,
+      y: n.y + n.h / 2,
+      "text-anchor": left ? "end" : "start",
+      "dominant-baseline": "middle"
+    }, g);
+    text.textContent = n.name + " ";
+    el("tspan", { class: "value" }, text).textContent = fmt(n.shown ?? n.value);
+  }
+}
+
+// ---- 4. Connect the slider and draw ---------------------------------------
+const chart  = document.getElementById("chart");
+const slider = document.getElementById("salary");
+const output = document.getElementById("salary-out");
+const salaryNum = document.getElementById("salary-num");
+const chartWrap = document.getElementById("chart-wrap");
+const money  = v => moneyFormat().format(Math.round(v));
+const langLinks = document.querySelectorAll(".lang button");
+
+const conv = document.getElementById("salary-conv");
+
+// ---- Salary unit: per month or per year -------------------------------------
+// The salary controls (slider, input field) show the chosen unit.
+// Everything else (taxes, marks, comparison, export) uses the ANNUAL salary.
+// 1 year = 12 months, the same as the reference values (Statbel monthly × 12).
+// Holiday pay and the 13th month are not included.
+const MONTHS_PER_YEAR = 12;
+const SLIDER_RANGE = {  // slider range and step for each unit
+  month: { min: 250, max: 15000, step: 25 },
+  year: { min: 3000, max: 180000, step: 250 }
+};
+let UNIT = "month";
+const unitFactor = () => UNIT === "month" ? MONTHS_PER_YEAR : 1;
+const toAnnual = v => v * unitFactor();
+const fromAnnual = a => a / unitFactor();
+
+const rateOut = document.getElementById("rate-out");
+const pct = v => v.toLocaleString(numLocale(), { style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+// Read a typed amount. Dutch, French and German use "." or a space for thousands.
+function parseAmount(text) {
+  let s = String(text).replace(/[\s  €]/g, "");
+  if (s === "") return NaN;
+  if (LANG === "en") return /^\d+(,\d{3})*(\.\d+)?$/.test(s) || /^\d*\.?\d+$/.test(s) ? Number(s.replace(/,/g, "")) : NaN;
+  if (/^\d{1,3}([.,]\d{3})+$/.test(s)) return Number(s.replace(/[.,]/g, ""));
+  if (s.includes(",") && s.includes(".")) {
+    const d = Math.max(s.lastIndexOf(","), s.lastIndexOf("."));
+    s = s.slice(0, d).replace(/[.,]/g, "") + "." + s.slice(d + 1);
+  } else {
+    s = s.replace(",", ".");
+  }
+  return /^\d*\.?\d+$/.test(s) ? Number(s) : NaN;
+}
+// Read a typed percentage. "13,5" and "13.5" both work.
+function parseDecimal(text) {
+  const s = String(text).replace(/\s/g, "").replace(",", ".");
+  return /^\d*\.?\d+$/.test(s) ? Number(s) : NaN;
+}
+// Show or clear an error text under a field.
+function setFieldError(input, errEl, msg) {
+  if (errEl.textContent !== msg) errEl.textContent = msg;
+  if (msg) input.setAttribute("aria-invalid", "true"); else input.removeAttribute("aria-invalid");
+}
+const salaryErr = document.getElementById("salary-err");
+const statusEl = document.getElementById("status");
+const resultLive = document.getElementById("result-live");
+// A short message for screen readers (year changed, row added and so on).
+function announce(text) {
+  statusEl.textContent = "";
+  setTimeout(() => { statusEl.textContent = text; }, 60);
+}
+let resultTimer = null;
+
+// "quiet" redraws (resize, theme change) do not read the result to screen readers.
+function update(opts) {
+  const quiet = opts?.quiet === true;  // the event listeners pass an Event here: ignore it
+  // The controls show the chosen unit. The calculation uses the annual salary.
+  let shown;
+  if (salaryNum.hidden) {
+    shown = Number(slider.value);
+  } else {
+    const raw = salaryNum.value.trim();
+    const v = raw === "" ? 0 : parseAmount(raw);
+    const bad = !Number.isFinite(v) || v < 0;
+    setFieldError(salaryNum, salaryErr, bad ? tx("err_number") : "");
+    shown = bad ? 0 : v;
+  }
+  const salary = Math.round(toAnnual(shown));
+  const data = buildData(salary);
+  // Tax = RSZ + income tax (everything that flows into the Tax node).
+  // Round it once, so that tax + net pay is always the salary.
+  const taxRaw = data.links.filter(l => l.target === "tax").reduce((a, l) => a + l.value, 0);
+  const rsz = data.links.find(l => l.target === "rsz").value;
+  const tax = Math.round(taxRaw);
+  const net = salary - tax;
+  const rate = salary > 0 ? tax / salary : 0;
+
+  output.value = UNIT === "month"
+    ? tx("per_month_amt", { amt: money(shown) })
+    : tx("per_year_amt", { amt: money(salary) });
+  slider.setAttribute("aria-valuetext", output.value);
+  salaryNum.setAttribute("aria-label", tx(UNIT === "month" ? "salary_aria_month" : "salary_aria_year"));
+  conv.textContent = UNIT === "month"
+    ? tx("conv_year", { amt: money(salary) })
+    : tx("conv_month", { amt: money(salary / MONTHS_PER_YEAR) });
+  // The page shows only the percentage. The full sentence is for screen readers.
+  rateOut.value = pct(rate);
+  const rateDetail = tx("rate_detail", {
+    pct: pct(rate), tax: money(tax), rsz: money(rsz), inc: money(tax - Math.round(rsz)), net: money(net)
+  });
+
+  // Show the share of the salary in the Tax and Net pay labels.
+  const taxNode = data.nodes.find(n => n.id === "tax");
+  const netNode = data.nodes.find(n => n.id === "net");
+  taxNode.name = tx("tax_label", { rate: pct(rate) });
+  netNode.name = tx("net_label", { rate: pct(1 - rate) });
+  taxNode.shown = tax;  // rounded values, so that the chart adds up
+  netNode.shown = net;
+
+  // Draw at the real width of the box (760 to 900 px), so that the text is not scaled.
+  // Make the chart taller when there are more than 5 brackets.
+  const width = Math.min(900, Math.max(760, Math.round(chartWrap.clientWidth || 900)));
+  const height = 480 + Math.max(0, BRACKETS.length - 5) * 70;
+  chart.setAttribute("viewBox", `0 0 ${width} ${height}`);
+
+  drawSankey(chart, data, { format: money });
+  renderBreakdown(data, salary, tax, net);
+  lastResult = { salary, tax, rate, rsz };  // used by "Add to comparison"
+
+  // The chart box scrolls only on a narrow screen. Only then it gets a name and a tab stop.
+  const scrolls = chartWrap.scrollWidth > chartWrap.clientWidth + 1;
+  if (scrolls) { chartWrap.setAttribute("role", "region"); chartWrap.tabIndex = 0; }
+  else { chartWrap.removeAttribute("role"); chartWrap.removeAttribute("tabindex"); }
+
+  // Screen readers: say the result once, 0.6 s after the last change.
+  if (liveOn && !quiet) {
+    clearTimeout(resultTimer);
+    resultTimer = setTimeout(() => { resultLive.textContent = rateDetail; }, 600);
+  }
+}
+
+// The chart data as a table (for screen readers, and for everyone who wants the numbers).
+const breakdownRows = document.getElementById("breakdown-rows");
+function renderBreakdown(data, salary, tax, net) {
+  breakdownRows.replaceChildren();
+  const row = (name, amount, deducted, kept, total = false) => {
+    const tr = document.createElement("tr");
+    const th = document.createElement("th");
+    th.scope = "row";
+    th.textContent = name;
+    tr.append(th);
+    for (const v of [amount, deducted, kept]) {
+      const td = document.createElement("td");
+      td.className = "num";
+      td.textContent = money(v);
+      tr.append(td);
+    }
+    if (total) tr.className = "total";
+    breakdownRows.append(tr);
+  };
+  const rszNode = data.nodes.find(n => n.id === "rsz");
+  const rszValue = data.links.find(l => l.target === "rsz").value;
+  row(rszNode.name, rszValue, rszValue, 0);
+  for (const n of data.nodes.filter(n => n.id.startsWith("bracket"))) {
+    const into = data.links.find(l => l.source === "taxable" && l.target === n.id).value;
+    const t = data.links.find(l => l.source === n.id && l.target === "tax")?.value ?? 0;
+    row(n.name, into, t, into - t);
+  }
+  row(tx("bd_total"), salary, tax, net, true);
+}
+
+slider.addEventListener("input", update);
+
+salaryNum.addEventListener("input", () => {
+  presetSelect.value = "";  // a typed value is not a preset
+  update();
+});
+
+// Preset dropdown (input field mode): set the salary to the selected value.
+const presetSelect = document.getElementById("preset");
+presetSelect.addEventListener("change", () => {
+  if (presetSelect.value !== "") setSalaryRounded(Number(presetSelect.value));
+});
+
+// Advanced option: use an input field in place of the slider.
+// The value moves to the control that you show.
+// The slider cannot go above its maximum, so the browser lowers a higher value.
+document.getElementById("use-field").addEventListener("change", e => {
+  const useField = e.target.checked;
+  if (useField) {
+    salaryNum.value = slider.value;
+  } else {
+    const v = parseAmount(salaryNum.value);
+    slider.value = Number.isFinite(v) ? v : slider.min;
+  }
+  setFieldError(salaryNum, salaryErr, "");
+  document.getElementById("salary-label").htmlFor = useField ? "salary-num" : "salary";
+  salaryNum.hidden = !useField;
+  document.getElementById("slider-wrap").hidden = useField;
+  output.hidden = useField;
+  presetSelect.hidden = !useField;
+  presetSelect.value = "";
+  update();
+});
+
+// ---- Reference salaries: marks under the slider ----------------------------
+// Annual reference values for a year: { key: { value, estimate } }. A missing value is left out.
+function refsFor(year) {
+  const r = REFS[year] ?? {};
+  const out = {};
+  for (const [key, ref] of Object.entries(r)) {
+    out[key] = { value: Math.round(ref.value * 12), estimate: ref.estimate };
+  }
+  return out;
+}
+
+// Put an ANNUAL salary in the visible control (in the chosen unit) and redraw.
+function setSalary(annual) {
+  const shown = fromAnnual(annual);
+  if (salaryNum.hidden) slider.value = shown;   // the slider rounds to whole euros
+  else salaryNum.value = +shown.toFixed(2);
+  update();
+}
+
+// Same, but to whole euros in the chosen unit (for the marks and the dropdown).
+function setSalaryRounded(annual) { setSalary(toAnnual(Math.round(fromAnnual(annual)))); }
+
+// An annual amount as text in the chosen unit, for example "€4,076 / month".
+const amountText = annual => UNIT === "month"
+  ? tx("per_month_amt", { amt: money(annual / MONTHS_PER_YEAR) })
+  : tx("per_year_amt", { amt: money(annual) });
+
+// Change the unit. The annual salary stays the same.
+function setUnit(unit) {
+  const annual = lastResult ? lastResult.salary : 60000;
+  UNIT = unit;
+  const range = SLIDER_RANGE[unit];
+  slider.min = range.min;
+  slider.max = range.max;
+  slider.step = range.step;
+  document.querySelectorAll(".unit-toggle .btn").forEach(b =>
+    b.setAttribute("aria-pressed", String(b.dataset.unit === unit)));
+  renderRefs();  // the marks depend on the slider range
+  setSalary(annual);
+}
+document.querySelectorAll(".unit-toggle .btn").forEach(b =>
+  b.addEventListener("click", () => { setUnit(b.dataset.unit); announce(output.value); }));
+
+function renderRefs() {
+  const refs = refsFor(currentYear);
+
+  // One mark under the slider for each value that is in range.
+  const marksEl = document.getElementById("marks");
+  // If a mark has the focus, it gets the focus back after the rebuild.
+  const focusedKey = marksEl.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+  marksEl.replaceChildren();
+  const min = Number(slider.min), max = Number(slider.max);
+  // Lowest value first. A mark that is too close to the previous mark on the
+  // first line goes on a second line, so the labels do not overlap.
+  // Minimum distance between two labels on one line: 70px, as a part of the
+  // slider width. On a narrow screen this is a larger part.
+  const MIN_GAP = 70 / Math.max(1, marksEl.clientWidth || 600);
+  const lastOnLine = [-Infinity, -Infinity];  // position of the last label on each line
+  let usedSecondLine = false;
+  const sorted = Object.entries(refs).sort((a, b) => a[1].value - b[1].value);
+  for (const [key, { value, estimate }] of sorted) {
+    const shown = fromAnnual(value);  // position in the unit of the slider
+    if (shown < min || shown > max) continue;
+    const f = (shown - min) / (max - min);
+    // Use the first line with space. If no line has space, use the line
+    // where the last label is farthest away.
+    let line = lastOnLine.findIndex(last => f - last >= MIN_GAP);
+    if (line === -1) line = lastOnLine[0] <= lastOnLine[1] ? 0 : 1;
+    lastOnLine[line] = f;
+    const secondLine = line === 1;
+    if (secondLine) usedSecondLine = true;
+    const mark = document.createElement("button");
+    mark.type = "button";
+    mark.className = secondLine ? "mark line2" : "mark";
+    mark.dataset.key = key;
+    // 8px = half the width of the slider thumb, so the mark is under the thumb.
+    mark.style.left = `calc(8px + (100% - 16px) * ${f})`;
+    // An asterisk marks a value that is estimated from inflation.
+    mark.textContent = refShort(key) + (estimate ? "*" : "");
+    const full = tx("ref_title", { name: refName(key), year: currentYear, amt: amountText(value) }) +
+      (estimate ? tx("ref_estimate_suffix") : "");
+    mark.title = full;
+    // The name starts with the visible text, and then says what the mark is.
+    mark.setAttribute("aria-label", `${mark.textContent}, ${full}`);
+    mark.addEventListener("click", () => setSalaryRounded(value));
+    marksEl.append(mark);
+  }
+  if (focusedKey) marksEl.querySelector(`[data-key="${focusedKey}"]`)?.focus();
+  document.getElementById("slider-wrap").classList.toggle("two-lines", usedSecondLine);
+  // The same values in the preset dropdown (no maximum, so all values).
+  const preset = document.getElementById("preset");
+  preset.replaceChildren(new Option(tx("preset_placeholder"), ""));
+  for (const [key, { value, estimate }] of sorted) {
+    preset.add(new Option(
+      `${refName(key)}${estimate ? "*" : ""}${tx("colon")}${amountText(value)}`, String(value)));
+  }
+  preset.value = "";
+
+  const anyEstimate = Object.values(refs).some(r => r.estimate);
+  // The meaning of each mark goes in the glossary at the bottom of the page.
+  document.getElementById("ref-glossary").replaceChildren(...sorted.flatMap(([key, { estimate }]) =>
+    [h("dt", {}, refShort(key) + (estimate ? "*" : "")), h("dd", {}, refName(key))]));
+  document.getElementById("ref-note").textContent = anyEstimate ? tx("ref_note") : "";
+}
+
+// Advanced option: input fields for the tax brackets.
+const rowsEl = document.getElementById("bracket-rows");
+
+// Make an element with properties and children. No HTML strings, so no text
+// is ever read as markup.
+function h(tag, props = {}, ...children) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k.startsWith("aria-") || k.startsWith("data-")) e.setAttribute(k, v);
+    else e[k] = v;
+  }
+  e.append(...children);
+  return e;
+}
+
+function renderBracketInputs() {
+  rowsEl.replaceChildren(...BRACKETS.map((b, i) => {
+    const n = i + 1;
+    const rate = h("input", {
+      type: "number", className: "rate", min: "0", max: "100", step: "any",
+      value: String(+(b.rate * 100).toFixed(2)), "aria-label": tx("rate_aria", { n })
+    });
+    const upto = isFinite(b.upTo)
+      ? [h("input", {
+          type: "number", className: "upto", min: "0", step: "any", value: String(b.upTo),
+          "aria-describedby": `upto-err-${i}`, "aria-label": tx("upto_aria", { n })
+        }),
+        h("span", { className: "field-error upto-err", id: `upto-err-${i}`, "aria-live": "polite" })]
+      : [tx("no_limit")];
+    const remove = h("button", {
+      type: "button", className: "remove", "data-i": String(i),
+      "aria-label": tx("remove_aria", { n }), disabled: BRACKETS.length === 1
+    }, tx("remove"));
+    return h("tr", {}, h("td", {}, rate), h("td", { className: "from" }), h("td", {}, ...upto), h("td", {}, remove));
+  }));
+  updateFromCells();
+}
+
+// Add a bracket before the last row ("no limit").
+// It gets the rate of the last bracket and a limit €10,000 above the highest limit.
+function addBracket() {
+  readBracketInputs();
+  const last = BRACKETS[BRACKETS.length - 1];
+  const highest = BRACKETS.length > 1 ? BRACKETS[BRACKETS.length - 2].upTo : 0;
+  BRACKETS.splice(BRACKETS.length - 1, 0, { rate: last.rate, upTo: highest + 10000 });
+  bracketsChanged();
+  const added = BRACKETS.length - 2;
+  rowsEl.rows[added]?.querySelector(".rate")?.focus();
+  announce(tx("bracket_added", { n: added + 1 }));
+}
+
+// Remove a bracket. If it is the last row, the row above becomes "no limit".
+function removeBracket(i) {
+  readBracketInputs();
+  if (BRACKETS.length === 1) return;
+  BRACKETS.splice(i, 1);
+  BRACKETS[BRACKETS.length - 1].upTo = Infinity;
+  bracketsChanged();
+  // Keep the focus in the table, on the button at the same place.
+  const buttons = rowsEl.querySelectorAll(".remove");
+  (buttons[i] ?? buttons[buttons.length - 1])?.focus();
+  announce(tx("bracket_removed"));
+}
+
+function bracketsChanged() {
+  renderBracketInputs();
+  readBracketInputs();  // mark invalid limits
+  markCustom();
+  update();
+}
+
+document.getElementById("add-bracket").addEventListener("click", addBracket);
+rowsEl.addEventListener("click", e => {
+  const btn = e.target.closest(".remove");
+  if (btn) removeBracket(Number(btn.dataset.i));
+});
+
+// The "From" column is the upper limit of the row above.
+function updateFromCells() {
+  rowsEl.querySelectorAll(".from").forEach((td, i) => {
+    td.textContent = money(i === 0 ? 0 : BRACKETS[i - 1].upTo);
+  });
+}
+
+// Read the input fields into BRACKETS.
+// An upper limit that is not higher than the one above is marked red and ignored.
+function readBracketInputs() {
+  let prev = 0;
+  BRACKETS = [...rowsEl.rows].map(tr => {
+    const rateIn = tr.querySelector(".rate");
+    const upIn = tr.querySelector(".upto");
+    const rate = Math.min(100, Math.max(0, Number(rateIn.value) || 0)) / 100;
+    let upTo = Infinity;
+    if (upIn) {
+      upTo = Number(upIn.value);
+      const ok = upIn.value !== "" && upTo > prev;
+      const msg = ok ? "" : tx("upto_invalid", { prev: money(prev) });
+      upIn.setCustomValidity(msg);
+      setFieldError(upIn, tr.querySelector(".upto-err"), msg);
+      if (!ok) upTo = prev;
+      prev = upTo;
+    }
+    return { rate, upTo };
+  });
+}
+
+rowsEl.addEventListener("input", () => {
+  readBracketInputs();
+  updateFromCells();
+  markCustom();
+  update();
+});
+
+// ---- 5. Year dropdown with previous / next buttons ------------------------
+const YEARS = Object.keys(BRACKET_SETS);  // oldest first
+const yearSelect = document.getElementById("year");
+const prevBtn = document.getElementById("year-prev");
+const nextBtn = document.getElementById("year-next");
+let currentYear = DEFAULT_YEAR;  // the last year that was selected
+
+// Newest year at the top of the list.
+for (const year of [...YEARS].reverse()) yearSelect.add(new Option(year, year));
+// Shown when you edit the brackets. You cannot select it yourself.
+const customOpt = new Option(tx("custom"), "custom");
+customOpt.disabled = true;
+customOpt.hidden = true;
+yearSelect.add(customOpt);
+
+// The buttons use aria-disabled (not "disabled"), so that the focus stays on them.
+function updateYearNav() {
+  const i = YEARS.indexOf(currentYear);
+  const atStart = i <= 0, atEnd = i >= YEARS.length - 1;
+  prevBtn.setAttribute("aria-disabled", String(atStart));
+  nextBtn.setAttribute("aria-disabled", String(atEnd));
+  prevBtn.setAttribute("aria-label", tx("year_prev") + (atStart ? "" : ` (${YEARS[i - 1]})`));
+  nextBtn.setAttribute("aria-label", tx("year_next") + (atEnd ? "" : ` (${YEARS[i + 1]})`));
+}
+
+// Reset the brackets to the defaults of that year.
+function setYear(year) {
+  currentYear = year;
+  renderRefs();
+  yearSelect.value = year;
+  BRACKETS = BRACKET_SETS[year].map(b => ({ ...b }));  // copy, so edits do not change the defaults
+  renderBracketInputs();
+  updateYearNav();
+  update();
+  if (liveOn) announce(tx("income_year", { year }));
+}
+
+// The brackets were edited: show "Custom". Previous / next still go from the last year.
+function markCustom() {
+  yearSelect.value = "custom";
+}
+
+yearSelect.addEventListener("change", () => setYear(yearSelect.value));
+prevBtn.addEventListener("click", () => {
+  if (prevBtn.getAttribute("aria-disabled") !== "true") setYear(YEARS[YEARS.indexOf(currentYear) - 1]);
+});
+nextBtn.addEventListener("click", () => {
+  if (nextBtn.getAttribute("aria-disabled") !== "true") setYear(YEARS[YEARS.indexOf(currentYear) + 1]);
+});
+// ---- RSZ setting ----------------------------------------------------------
+const rszInput = document.getElementById("rsz-rate");
+const rszErr = document.getElementById("rsz-err");
+function setRsz(value) {
+  RSZ_RATE = value;
+  rszInput.value = numText(value);
+  setFieldError(rszInput, rszErr, "");
+}
+rszInput.addEventListener("input", () => {
+  const v = parseDecimal(rszInput.value);
+  if (!Number.isFinite(v) || v > 100) {  // the calculation keeps the last valid value
+    setFieldError(rszInput, rszErr, tx("err_rsz_field"));
+    return;
+  }
+  setFieldError(rszInput, rszErr, "");
+  RSZ_RATE = v;
+  update();
+});
+
+// ---- 6. Comparison table --------------------------------------------------
+let lastResult = null;  // the result that update() calculated last
+const compareRows = document.getElementById("compare-rows");
+const useFieldBox = document.getElementById("use-field");
+
+// Tooltip text: the year and every bracket.
+function bracketsText(brackets) {
+  let from = 0;
+  return brackets.map(b => {
+    const rate = b.rate.toLocaleString(numLocale(), { style: "percent", minimumFractionDigits: 0, maximumFractionDigits: 2 });
+    const line = isFinite(b.upTo)
+      ? `${rate}${tx("colon")}${money(from)} – ${money(b.upTo)}`
+      : `${rate}${tx("colon")}${tx("more_than")} ${money(from)}`;
+    from = b.upTo;
+    return line;
+  }).join("\n");
+}
+
+// RSZ + income tax for a salary (same method as buildData).
+function calcTax(salary, brackets, rszRate) {
+  const rsz = salary * rszRate / 100;
+  const taxable = salary - rsz;
+  let lower = 0, tax = rsz;
+  for (const b of brackets) {
+    const amount = Math.max(0, Math.min(taxable, b.upTo) - lower);
+    tax += amount * b.rate;
+    lower = Math.max(lower, b.upTo);
+  }
+  return tax;
+}
+
+// The rows of the comparison table, as data (also used by the export).
+const comparisons = [];
+let rowSeq = 0;      // gives each comparison row a unique id
+let lastRowEl = null; // the row that was drawn last
+
+// A snapshot of the current settings and salary.
+function currentSnapshot() {
+  return {
+    salary: lastResult.salary,
+    year: currentYear,
+    custom: yearSelect.value === "custom",
+    rsz: RSZ_RATE,
+    brackets: BRACKETS.map(b => ({ ...b }))  // copy: later edits do not change the row
+  };
+}
+
+function addComparison(snapIn = currentSnapshot()) {
+  comparisons.push(snapIn);
+  renderComparisonRow(snapIn);
+  document.getElementById("compare").hidden = false;
+}
+
+// Draw the table again in the current language (also after a language change).
+function renderComparison() {
+  compareRows.replaceChildren();
+  comparisons.forEach(snapIn => renderComparisonRow(snapIn));
+  document.getElementById("compare").hidden = comparisons.length === 0;
+}
+
+// Add one row (two table rows: the values, and the details) for a snapshot.
+function renderComparisonRow(snapIn) {
+  const tax = Math.round(calcTax(snapIn.salary, snapIn.brackets, snapIn.rsz));  // round first, so tax + net pay = salary
+  const snap = { ...snapIn, tax, rate: snapIn.salary > 0 ? tax / snapIn.salary : 0 };
+
+  const tr = document.createElement("tr");
+  const cell = (text, cls) => {
+    const td = document.createElement("td");
+    if (cls) td.className = cls;
+    td.textContent = text;
+    tr.append(td);
+    return td;
+  };
+  // The salary is the row header, so that a screen reader can name the row.
+  const rowHead = document.createElement("th");
+  rowHead.scope = "row";
+  rowHead.className = "num";
+  rowHead.textContent = money(snap.salary);
+  tr.append(rowHead);
+  cell(money(snap.tax), "num");
+  cell(money(snap.salary - snap.tax), "num");
+  cell(pct(snap.rate), "num");
+
+  // Settings: the year or "Custom". The details are in the tooltip (mouse),
+  // and in a details row that opens when you tap or click the label (touch).
+  const detailsText = (snap.custom ? tx("custom_started", { year: snap.year }) : tx("income_year", { year: snap.year })) +
+    "\n" + tx("rsz_line", { rsz: numText(snap.rsz.toFixed(2)) }) +
+    "\n" + bracketsText(snap.brackets);
+  const label = document.createElement("button");
+  label.type = "button";
+  label.className = "settings";
+  label.textContent = (snap.custom ? tx("custom") : snap.year) +
+    (snap.rsz !== RSZ_DEFAULT ? tx("rsz_suffix", { rsz: numText(snap.rsz.toFixed(2)) }) : "");
+  const detailsId = "cmp-details-" + (++rowSeq);
+  label.setAttribute("aria-controls", detailsId);
+  label.setAttribute("aria-expanded", "false");
+  cell("").append(label);
+
+  const detailsRow = document.createElement("tr");
+  detailsRow.className = "details";
+  detailsRow.id = detailsId;
+  detailsRow.hidden = true;
+  const detailsCell = document.createElement("td");
+  detailsCell.colSpan = 6;
+  // The inner box stays at the left edge of the visible part of the table,
+  // also when the table is scrolled horizontally.
+  const detailsBox = document.createElement("div");
+  detailsBox.className = "details-box";
+  detailsBox.textContent = detailsText;
+  detailsCell.append(detailsBox);
+  detailsRow.append(detailsCell);
+
+  label.addEventListener("click", () => {
+    detailsRow.hidden = !detailsRow.hidden;
+    label.setAttribute("aria-expanded", String(!detailsRow.hidden));
+  });
+
+  const actions = cell("", "actions");
+  const applyBtn = document.createElement("button");
+  applyBtn.type = "button";
+  applyBtn.className = "btn";
+  const rowName = `${money(snap.salary)}, ${snap.custom ? tx("custom") : snap.year}`;
+  applyBtn.textContent = tx("apply");
+  applyBtn.setAttribute("aria-label", `${tx("apply")}: ${rowName}`);
+  applyBtn.title = tx("apply_title");
+  applyBtn.addEventListener("click", () => applyComparison(snap));
+  const removeBtn = document.createElement("button");
+  removeBtn.type = "button";
+  removeBtn.className = "btn row-remove";
+  removeBtn.textContent = tx("remove_row");
+  removeBtn.setAttribute("aria-label", `${tx("remove_row")}: ${rowName}`);
+  removeBtn.addEventListener("click", () => {
+    const all = [...compareRows.querySelectorAll(".row-remove")];
+    const at = all.indexOf(removeBtn);
+    tr.remove();
+    detailsRow.remove();
+    comparisons.splice(comparisons.indexOf(snapIn), 1);
+    document.getElementById("compare").hidden = comparisons.length === 0;
+    // Keep the focus: next row, else previous row, else the "Add" button.
+    const left = [...compareRows.querySelectorAll(".row-remove")];
+    (left[at] ?? left[at - 1] ?? document.getElementById("compare-add")).focus();
+    announce(tx("row_removed"));
+  });
+  actions.append(applyBtn, removeBtn);
+
+  lastRowEl = tr;
+  compareRows.append(tr, detailsRow);
+}
+
+// Put the settings and the salary of a row back in the page.
+function applyComparison(snap) {
+  setRsz(snap.rsz ?? RSZ_DEFAULT);
+  if (snap.custom) {
+    currentYear = snap.year;  // previous / next continue from this year
+    BRACKETS = snap.brackets.map(b => ({ ...b }));
+    renderRefs();
+    renderBracketInputs();
+    readBracketInputs();
+    updateYearNav();
+    markCustom();
+  } else {
+    setYear(snap.year);
+  }
+  // The slider cannot show a salary above its maximum: change to the input field.
+  if (salaryNum.hidden && fromAnnual(snap.salary) > Number(slider.max)) {
+    useFieldBox.checked = true;
+    useFieldBox.dispatchEvent(new Event("change"));
+  }
+  presetSelect.value = "";
+  setSalary(snap.salary);
+}
+
+document.getElementById("compare-add").addEventListener("click", () => {
+  addComparison();
+  announce(tx("row_added", { n: comparisons.length }));
+  lastRowEl?.scrollIntoView({ block: "nearest" });
+});
+
+// ---- Language -------------------------------------------------------------
+// Change the text of the whole page. The chart, marks, bracket table and
+// comparison table are drawn again in the new language.
+function applyStaticText() {
+  document.documentElement.lang = LANG;
+  document.title = tx("doc_title");
+  document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = tx(el.dataset.i18n); });
+  document.querySelectorAll("[data-i18n-aria]").forEach(el => el.setAttribute("aria-label", tx(el.dataset.i18nAria)));
+}
+
+function setLang(lang) {
+  if (!TEXT[lang]) return;
+  LANG = lang;
+  langLinks.forEach(a => a.setAttribute("aria-pressed", String(a.dataset.lang === lang)));
+  applyStaticText();
+  customOpt.text = tx("custom");
+  // The year list also shows the assessment year (for example "2026 (aanslagjaar 2027)").
+  for (const o of yearSelect.options) {
+    if (o.value !== "custom") o.text = `${o.value} (${tx("assess", { year: +o.value + 1 })})`;
+  }
+  rszInput.value = numText(RSZ_RATE);
+  renderBracketInputs();
+  renderRefs();
+  renderComparison();
+  updateYearNav();
+  setStatus("");
+  update();
+}
+// The language is also the "route": the page address ends in #en, #nl, #fr or #de.
+// A link such as ...#fr opens the page in French. The address changes when you
+// choose a language, so that you can copy it and send it. (A hash is the only
+// kind of route that works here: other kinds of path or query string do not.)
+const hashLang = () => {
+  const h = location.hash.slice(1).toLowerCase();
+  return TEXT[h] ? h : null;
+};
+langLinks.forEach(a => a.addEventListener("click", () => {
+  const lang = a.dataset.lang;
+  try { localStorage.setItem("sankey-lang", lang); } catch (e) { /* storage is not available */ }
+  if (location.hash.slice(1).toLowerCase() !== lang) location.hash = lang;  // hashchange does the rest
+  else { setLang(lang); announce(tx("lang_changed")); }
+}));
+// Back and forward buttons, and links that change the hash, change the language.
+window.addEventListener("hashchange", () => {
+  const lang = hashLang();
+  if (lang && lang !== LANG) { setLang(lang); announce(tx("lang_changed")); }
+});
+
+// ---- 7. Import / export ---------------------------------------------------
+// JSON format (version 1). Rates are in percent. "upTo": null = no limit.
+// {
+//   "format": "sankey-tax-settings", "version": 1,
+//   "salary": 60000, "year": 2026, "custom": false, "inputField": false, "rsz": 13.07,
+//   "brackets": [ { "rate": 0, "upTo": 11550 }, ..., { "rate": 50, "upTo": null } ],
+//   "comparison": [ { "salary": 45000, "year": 2017, "custom": false, "brackets": [...] } ]
+// }
+// "brackets" is used only when "custom" is true. Otherwise the year defaults are used.
+// "comparison" is optional. When it is in the JSON, it replaces the table.
+// "rsz" is optional (percent). When it is not in the JSON, the default (13.07) is used.
+// "salary" is always ANNUAL. "salaryUnit" ("month" or "year") is optional: it only
+// sets how the page shows the salary.
+const ioText = document.getElementById("io-text");
+const ioStatus = document.getElementById("io-status");
+const ioError = document.getElementById("io-error");
+
+// Good news goes to a "status" box, errors to an "alert" box.
+function setStatus(text, isError = false) {
+  ioStatus.textContent = isError ? "" : text;
+  ioError.textContent = isError ? text : "";
+  ioText.setAttribute("aria-invalid", String(isError));
+}
+
+const bracketsToJson = brackets => brackets.map(b => ({
+  rate: +(b.rate * 100).toFixed(4),
+  upTo: isFinite(b.upTo) ? b.upTo : null
+}));
+const snapToJson = s => ({
+  salary: s.salary, year: Number(s.year), custom: s.custom, rsz: s.rsz, brackets: bracketsToJson(s.brackets)
+});
+
+function exportSettings() {
+  const data = {
+    format: "sankey-tax-settings",
+    version: 1,
+    ...snapToJson(currentSnapshot()),
+    inputField: !salaryNum.hidden,
+    salaryUnit: UNIT
+  };
+  if (document.getElementById("io-include-compare").checked) {
+    data.comparison = comparisons.map(snapToJson);
+  }
+  ioText.value = JSON.stringify(data, null, 2);
+  if (navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(ioText.value)
+      .then(() => setStatus(tx("export_copied")))
+      .catch(() => { ioText.select(); setStatus(tx("export_select")); });
+  } else {
+    ioText.select();
+    setStatus(tx("export_select"));
+  }
+}
+
+// Check one settings object and convert it to the internal form.
+// "where" goes into the error message, for example "comparison row 2".
+function readSnapshot(obj, where) {
+  if (typeof obj !== "object" || obj === null) throw new Error(tx("err_not_object", { where }));
+  const salary = Number(obj.salary);
+  if (!Number.isFinite(salary) || salary < 0) throw new Error(tx("err_salary", { where }));
+  const year = String(obj.year);
+  const custom = obj.custom === true;
+  // "rsz" is optional (older exports have none): the default is used then.
+  const rsz = obj.rsz === undefined ? RSZ_DEFAULT : Number(obj.rsz);
+  if (!Number.isFinite(rsz) || rsz < 0 || rsz > 100) throw new Error(tx("err_rsz", { where }));
+  if (!custom) {
+    if (obj.year === undefined) throw new Error(tx("err_year_missing", { where }));
+    if (!BRACKET_SETS[year]) throw new Error(tx("err_year", { where, year: obj.year }));
+    return { salary, year, custom, rsz, brackets: BRACKET_SETS[year].map(b => ({ ...b })) };
+  }
+  if (!Array.isArray(obj.brackets) || obj.brackets.length === 0) {
+    throw new Error(tx("err_brackets_list", { where }));
+  }
+  let prev = 0;
+  const brackets = obj.brackets.map((b, i) => {
+    const n = i + 1, last = i === obj.brackets.length - 1;
+    const rate = Number(b?.rate);
+    if (!Number.isFinite(rate) || rate < 0 || rate > 100) throw new Error(tx("err_rate", { where, n }));
+    let upTo = b.upTo;
+    if (last) {
+      if (upTo !== null && upTo !== undefined) throw new Error(tx("err_last", { where, n }));
+      upTo = Infinity;
+    } else {
+      upTo = Number(upTo);
+      // An equal limit is allowed: it is an empty bracket (the page can export this).
+      if (!Number.isFinite(upTo) || upTo < prev) throw new Error(tx("err_upto", { where, n, prev: money(prev) }));
+      prev = upTo;
+    }
+    return { rate: rate / 100, upTo };
+  });
+  // The year is used for the slider marks and for previous / next.
+  return { salary, year: BRACKET_SETS[year] ? year : DEFAULT_YEAR, custom, rsz, brackets };
+}
+
+function importSettings() {
+  let data;
+  try {
+    data = JSON.parse(ioText.value);
+  } catch (e) {
+    setStatus(tx("import_bad_json", { msg: LANG === "en" ? e.message : "" }), true);  // the browser message is English only
+    return;
+  }
+  let main, rows = null;
+  try {
+    main = readSnapshot(data, tx("where_settings"));
+    if (data.comparison !== undefined) {
+      if (!Array.isArray(data.comparison)) throw new Error(tx("err_comparison_list"));
+      rows = data.comparison.map((r, i) => readSnapshot(r, tx("where_row", { n: i + 1 })));
+    }
+  } catch (e) {
+    setStatus(tx("import_failed", { msg: e.message }), true);  // nothing is changed
+    return;
+  }
+
+  // Everything is valid: apply it.
+  if (rows) {
+    compareRows.replaceChildren();
+    comparisons.length = 0;
+    rows.forEach(r => addComparison(r));
+    document.getElementById("compare").hidden = rows.length === 0;
+  }
+  if (data.salaryUnit === "month" || data.salaryUnit === "year") {
+    UNIT = data.salaryUnit;  // applied with setUnit() below
+  }
+  if (typeof data.inputField === "boolean" && data.inputField === salaryNum.hidden) {
+    useFieldBox.checked = data.inputField;
+    useFieldBox.dispatchEvent(new Event("change"));
+  }
+  setUnit(UNIT);
+  applyComparison(main);
+  setStatus(tx("imported") + (rows ? tx(rows.length === 1 ? "imported_row_one" : "imported_rows", { n: rows.length }) : ""));
+}
+
+document.getElementById("io-export").addEventListener("click", exportSettings);
+document.getElementById("io-import").addEventListener("click", importSettings);
+
+// When the slider or the chart box changes width, place the marks again and
+// draw the chart again. Only once per frame.
+// Only a change of WIDTH counts: a change of height (the chart gets taller) does not.
+let resizeFrame = 0;
+const lastWidth = new Map();
+const resizeObserver = new ResizeObserver(entries => {
+  let marksChanged = false, chartChanged = false;
+  for (const { target, contentRect } of entries) {
+    const w = Math.round(contentRect.width);
+    if (lastWidth.get(target) === w) continue;
+    lastWidth.set(target, w);
+    if (target === chartWrap) chartChanged = true; else marksChanged = true;
+  }
+  if (!marksChanged && !chartChanged) return;
+  cancelAnimationFrame(resizeFrame);
+  resizeFrame = requestAnimationFrame(() => {
+    if (marksChanged) renderRefs();
+    update({ quiet: true });
+  });
+});
+resizeObserver.observe(document.getElementById("marks"));
+resizeObserver.observe(chartWrap);
+
+// The language: the address (#fr), else the last choice of the user, else the
+// language of the browser, else Dutch.
+function initialLang() {
+  const fromHash = hashLang();
+  if (fromHash) return fromHash;
+  try {
+    const saved = localStorage.getItem("sankey-lang");
+    if (TEXT[saved]) return saved;
+  } catch (e) { /* storage is not available */ }
+  const found = (navigator.languages?.length ? navigator.languages : [navigator.language])
+    .map(l => String(l).slice(0, 2).toLowerCase()).find(l => TEXT[l]);
+  return found ?? "nl";  // Dutch is the default language
+}
+setLang(initialLang());
+setYear(DEFAULT_YEAR);
+liveOn = true;
+// Draw the chart again when the theme changes: the system setting, or the
+// data-theme attribute on <html>.
+darkQuery.addEventListener("change", () => update({ quiet: true }));
+const themeObserver = new MutationObserver(() => update({ quiet: true }));
+themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+</script>
+</body>
+</html>
